@@ -84,14 +84,31 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Only when a tag like v1.0.0 is pushed — create a GitHub Release and
-      # attach the unsigned IPA as a downloadable asset.
+      # Determine if this run should publish a GitHub Release.
+      #   - tag pushes that start with `v`  → always publish, tag_name = the tag
+      #   - main pushes whose commit message contains `[release]` → publish to v1.0.0
+      # action-gh-release will create the tag on the remote at HEAD if it does
+      # not already exist.
+      - name: Compute release metadata
+        id: relmeta
+        if: |
+          startsWith(github.ref, 'refs/tags/v') ||
+          (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "name=Opostal ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v1.0.0" >> "$GITHUB_OUTPUT"
+            echo "name=Opostal v1.0.0" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.relmeta.outputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
-          name: Opostal ${{ github.ref_name }}
-          tag_name: ${{ github.ref_name }}
+          name: ${{ steps.relmeta.outputs.name }}
+          tag_name: ${{ steps.relmeta.outputs.tag }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           body: |
