@@ -1,0 +1,83 @@
+name: Build iOS (unsigned IPA)
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    # macos-15 currently ships Xcode 16. iOS 26 / Liquid Glass APIs require
+    # Xcode 26+, which lands on `macos-26` runners as they roll out. Pinning
+    # to `macos-latest` so we automatically pick up the newest macOS image
+    # GitHub publishes; override locally if needed.
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show available Xcodes
+        run: |
+          ls /Applications | grep -i Xcode || true
+          xcodebuild -version || true
+
+      - name: Select latest Xcode
+        run: |
+          # Pick the highest-numbered Xcode_*.app present on the runner.
+          latest=$(ls /Applications | grep -E '^Xcode_[0-9.]+\.app$' | sort -V | tail -n1)
+          if [ -z "$latest" ]; then
+            echo "No Xcode_*.app found; using default."
+          else
+            echo "Selecting /Applications/$latest"
+            sudo xcode-select -s "/Applications/$latest/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned, iphoneos)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Opostal.xcodeproj \
+            -scheme Opostal \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO \
+            clean build
+
+      - name: Package unsigned .ipa
+        run: |
+          set -e
+          APP_PATH=$(find build/Build/Products -type d -name 'Opostal.app' | head -n1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Opostal.app not found under build/"
+            find build/Build/Products -maxdepth 3 -type d | sed 's/^/  /'
+            exit 1
+          fi
+          echo "Found app at: $APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          /usr/bin/zip -qry Opostal-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh Opostal-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Opostal-unsigned-ipa
+          path: Opostal-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
