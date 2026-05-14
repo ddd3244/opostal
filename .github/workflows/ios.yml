@@ -3,16 +3,18 @@ name: Build iOS (unsigned IPA)
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write   # needed to create GitHub Releases when a tag is pushed.
 
 jobs:
   build:
     name: Build unsigned IPA
-    # macos-15 currently ships Xcode 16. iOS 26 / Liquid Glass APIs require
-    # Xcode 26+, which lands on `macos-26` runners as they roll out. Pinning
-    # to `macos-latest` so we automatically pick up the newest macOS image
-    # GitHub publishes; override locally if needed.
+    # macos-latest currently ships Xcode 26+ which is required for the iOS 26
+    # Liquid Glass APIs (.glassEffect / GlassEffectContainer).
     runs-on: macos-latest
 
     steps:
@@ -81,3 +83,33 @@ jobs:
           path: Opostal-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+
+      # Only when a tag like v1.0.0 is pushed — create a GitHub Release and
+      # attach the unsigned IPA as a downloadable asset.
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Opostal ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            **Opostal — iOS messenger with Liquid Glass**
+
+            Built on macOS GitHub-hosted runner with Xcode 26 (iOS 26 SDK).
+
+            ## Install on iPhone
+
+            The attached `Opostal-unsigned.ipa` is **unsigned**. Stock iOS will not
+            install it as-is. Pick one of these paths:
+
+            - **Xcode (free)** — clone the repo, run `xcodegen generate`, open in
+              Xcode, sign with your Apple ID, hit Run. Works for 7 days.
+            - **AltStore / SideStore / Sideloadly** — sideload the IPA with your
+              Apple ID. Re-signs every 7 days.
+            - **TrollStore** — only on supported iOS versions.
+            - **TestFlight** — requires a paid Apple Developer account ($99/yr).
+
+            See the README for details.
+          files: Opostal-unsigned.ipa
