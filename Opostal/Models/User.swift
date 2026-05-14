@@ -11,7 +11,7 @@ struct User: Identifiable, Hashable {
     var status: PresenceStatus
 }
 
-enum PresenceStatus: Equatable {
+enum PresenceStatus: Equatable, Hashable {
     case online
     case lastSeen(Date)
     case offline
